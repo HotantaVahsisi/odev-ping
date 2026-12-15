@@ -1,10 +1,19 @@
 name: keep-alive
 
 # Render ücretsiz katmanı 15 dk hareketsizlikte uykuya geçer. Bu iş, uygulamanın
-# sağlık adresine düzenli istek atarak onu uyanık tutar (kesintisiz hizmet).
+# sağlık adresine düzenli istek atarak onu gündüz saatlerinde uyanık tutar.
+#
+# Neden döngü: GitHub'ın zamanlanmış (schedule) işleri bazen 10-30 dk gecikebilir
+# veya tamamen atlanabilir. Bu yüzden her tetikleme kısa bir "tek ping" yerine
+# uzun bir döngü çalıştırır: bir sonraki tetik gelene kadar kesintisiz kapsama
+# sağlar. Yeni tetik, çalışan eski işi devralır (cancel-in-progress).
+#
+# Çalışma penceresi (Türkiye saati) 06:00-23:00'dır: sabah kullanımdan önce
+# ısınır, gece uyumasına izin verilir. Böylece Render'ın aylık 750 saat limiti
+# aşılmaz (günde ~17 saat).
 on:
   schedule:
-    - cron: '*/5 * * * *'
+    - cron: '*/10 * * * *'
   workflow_dispatch:
 
 permissions:
@@ -12,23 +21,38 @@ permissions:
 
 concurrency:
   group: keepalive
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
   ping:
     runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      HEALTH_URL: https://odev-app-w3d7.onrender.com/api/health
     steps:
       - uses: actions/checkout@v4
 
-      - name: Uygulamayi uyandir
-        run: |
-          curl -fsS --max-time 30 https://odev-app-w3d7.onrender.com/api/health > /dev/null || true
-
-      # Depoyu "aktif" tutar; aksi halde GitHub 60 gun sonra zamanlanmis isi durdurur.
-      - name: Depoyu aktif tut
+      # Depoyu "aktif" tutar; aksi hâlde GitHub 60 gün sonra zamanlanmış işi
+      # otomatik olarak durdurur. Günde yalnızca bir kez commit eder.
+      - name: Depoyu aktif tut (günde bir commit)
         run: |
           d=$(date -u +%F)
-          echo "$d" > last-ping.txt
-          git add last-ping.txt
-          git -c user.name='keepalive-bot' -c user.email='keepalive-bot@users.noreply.github.com' commit -m "keepalive $d" || true
-          git push || true
+          printf '%s\n' "$d" > last-ping.txt
+          if ! git diff --quiet -- last-ping.txt; then
+            git add last-ping.txt
+            git -c user.name='keepalive-bot' -c user.email='keepalive-bot@users.noreply.github.com' commit -m "keepalive $d"
+            git push
+          fi
+
+      # ~50 dk boyunca 8 dk arayla ping atar (Render'ın 15 dk uyku eşiğinin altında).
+      - name: Uygulamayı uyanık tut
+        run: |
+          end=$(( $(date -u +%s) + 3000 ))
+          while [ "$(date -u +%s)" -lt "$end" ]; do
+            h=$(TZ=Europe/Istanbul date +%H)
+            if [ "$h" -ge 6 ] && [ "$h" -le 22 ]; then
+              code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 30 "$HEALTH_URL" || echo 000)
+              echo "$(TZ=Europe/Istanbul date '+%F %T') TR -> $code"
+            fi
+            sleep 480
+          done
