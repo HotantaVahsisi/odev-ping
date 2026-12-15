@@ -4,13 +4,15 @@ name: keep-alive
 # sağlık adresine düzenli istek atarak onu gündüz saatlerinde uyanık tutar.
 #
 # Neden döngü: GitHub'ın zamanlanmış (schedule) işleri bazen 10-30 dk gecikebilir
-# veya tamamen atlanabilir. Bu yüzden her tetikleme kısa bir "tek ping" yerine
-# uzun bir döngü çalıştırır: bir sonraki tetik gelene kadar kesintisiz kapsama
-# sağlar. Yeni tetik, çalışan eski işi devralır (cancel-in-progress).
+# veya tamamen atlanabilir (bu projede schedule hiç çalışmadı). Bu yüzden her
+# tetikleme kısa bir "tek ping" yerine uzun bir döngü çalıştırır ve iş bitince
+# BİR SONRAKİNİ KENDİSİ TETİKLER: zincir 24/7 hiç kopmaz. Böylece gece boyunca
+# uyusa bile sabah pencere açılır açılmaz uygulamayı kendiliğinden uyandırır ve
+# GitHub'ın güvenilmez zamanlamasına bağımlı kalmaz.
 #
-# Çalışma penceresi (Türkiye saati) 06:00-23:00'dır: sabah kullanımdan önce
-# ısınır, gece uyumasına izin verilir. Böylece Render'ın aylık 750 saat limiti
-# aşılmaz (günde ~17 saat).
+# Ping penceresi (Türkiye saati) 06:00-22:00'dır: sabah kullanımdan önce ısınır,
+# gece uyumasına izin verilir. Böylece Render'ın aylık 750 saat limiti aşılmaz
+# (günde ~17 saat). Depo herkese açık olduğundan GitHub Actions dakikaları ücretsizdir.
 on:
   schedule:
     - cron: '*/10 * * * *'
@@ -58,19 +60,15 @@ jobs:
             sleep 480
           done
 
-      # Zinciri kendisi sürdürür: iş bitince yeni bir çalıştırmayı tetikler.
-      # Böylece GitHub'ın zamanlanmış (schedule) işleri gecikse veya atlansa bile
-      # uyanık kalma kesintisiz devam eder. Pencere dışında tetiklemez, bu nedenle
-      # gece boyunca uygulama yine uykuya geçebilir.
+      # Zinciri KOŞULSUZ sürdürür: iş bitince yeni bir çalıştırmayı tetikler.
+      # `always()` sayesinde önceki adımlardan biri hata verse bile zincir kopmaz;
+      # böylece sabah pencere açıldığında uygulamanın otomatik uyanması garanti olur.
       - name: Zinciri sürdür (kendini yeniden tetikle)
-        if: success()
+        if: always()
         run: |
-          h=$(TZ=Europe/Istanbul date +%H)
-          if [ "$h" -ge 6 ] && [ "$h" -le 22 ]; then
-            curl -sS -X POST \
-              -H "Authorization: Bearer ${{ secrets.GITHUB_TOKEN }}" \
-              -H "Accept: application/vnd.github+json" \
-              -H "X-GitHub-Api-Version: 2022-11-28" \
-              "https://api.github.com/repos/${{ github.repository }}/actions/workflows/keepalive.yml/dispatches" \
-              -d '{"ref":"main"}'
-          fi
+          curl -sS --retry 3 --retry-delay 10 -X POST \
+            -H "Authorization: Bearer ${{ secrets.GITHUB_TOKEN }}" \
+            -H "Accept: application/vnd.github+json" \
+            -H "X-GitHub-Api-Version: 2022-11-28" \
+            "https://api.github.com/repos/${{ github.repository }}/actions/workflows/keepalive.yml/dispatches" \
+            -d '{"ref":"main"}'
