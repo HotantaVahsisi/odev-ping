@@ -18,6 +18,7 @@ on:
 
 permissions:
   contents: write
+  actions: write
 
 concurrency:
   group: keepalive
@@ -56,3 +57,20 @@ jobs:
             fi
             sleep 480
           done
+
+      # Zinciri kendisi sürdürür: iş bitince yeni bir çalıştırmayı tetikler.
+      # Böylece GitHub'ın zamanlanmış (schedule) işleri gecikse veya atlansa bile
+      # uyanık kalma kesintisiz devam eder. Pencere dışında tetiklemez, bu nedenle
+      # gece boyunca uygulama yine uykuya geçebilir.
+      - name: Zinciri sürdür (kendini yeniden tetikle)
+        if: success()
+        run: |
+          h=$(TZ=Europe/Istanbul date +%H)
+          if [ "$h" -ge 6 ] && [ "$h" -le 22 ]; then
+            curl -sS -X POST \
+              -H "Authorization: Bearer ${{ secrets.GITHUB_TOKEN }}" \
+              -H "Accept: application/vnd.github+json" \
+              -H "X-GitHub-Api-Version: 2022-11-28" \
+              "https://api.github.com/repos/${{ github.repository }}/actions/workflows/keepalive.yml/dispatches" \
+              -d '{"ref":"main"}'
+          fi
