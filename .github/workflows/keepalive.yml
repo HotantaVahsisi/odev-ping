@@ -1,0 +1,34 @@
+name: keep-alive
+
+# Render ücretsiz katmanı 15 dk hareketsizlikte uykuya geçer. Bu iş, uygulamanın
+# sağlık adresine düzenli istek atarak onu uyanık tutar (kesintisiz hizmet).
+on:
+  schedule:
+    - cron: '*/5 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: keepalive
+  cancel-in-progress: false
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Uygulamayi uyandir
+        run: |
+          curl -fsS --max-time 30 https://odev-app-w3d7.onrender.com/api/health > /dev/null || true
+
+      # Depoyu "aktif" tutar; aksi halde GitHub 60 gun sonra zamanlanmis isi durdurur.
+      - name: Depoyu aktif tut
+        run: |
+          d=$(date -u +%F)
+          echo "$d" > last-ping.txt
+          git add last-ping.txt
+          git -c user.name='keepalive-bot' -c user.email='keepalive-bot@users.noreply.github.com' commit -m "keepalive $d" || true
+          git push || true
