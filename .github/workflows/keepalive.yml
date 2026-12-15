@@ -47,17 +47,19 @@ jobs:
             git push
           fi
 
-      # ~50 dk boyunca 8 dk arayla ping atar (Render'ın 15 dk uyku eşiğinin altında).
+      # ~40 dk boyunca 5 dk arayla ping atar (Render'ın 15 dk uyku eşiğinin çok
+      # altında). Döngü, 60 dk'lık iş zaman aşımına YETİŞMEYECEK şekilde kısa
+      # tutulur; böylece yeniden tetikleme adımı her zaman çalışır ve zincir kopmaz.
       - name: Uygulamayı uyanık tut
         run: |
-          end=$(( $(date -u +%s) + 3000 ))
+          end=$(( $(date -u +%s) + 2400 ))
           while [ "$(date -u +%s)" -lt "$end" ]; do
             h=$(TZ=Europe/Istanbul date +%H)
             if [ "$h" -ge 6 ] && [ "$h" -le 22 ]; then
               code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 30 "$HEALTH_URL" || echo 000)
               echo "$(TZ=Europe/Istanbul date '+%F %T') TR -> $code"
             fi
-            sleep 480
+            sleep 300
           done
 
       # Zinciri KOŞULSUZ sürdürür: iş bitince yeni bir çalıştırmayı tetikler.
